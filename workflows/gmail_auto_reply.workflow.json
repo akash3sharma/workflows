@@ -1,0 +1,92 @@
+{
+  "name": "Gmail Auto Reply Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "event": "messageReceived",
+        "simple": true,
+        "filters": {
+          "includeSpamTrash": false,
+          "includeDrafts": false,
+          "readStatus": "unread",
+          "q": ""
+        },
+        "options": {}
+      },
+      "id": "1",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -760,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const all = $input.all();\n\nconst NO_REPLY_PATTERNS = [\n  /no[-_.]?reply/i,\n  /donotreply/i,\n  /mailer-daemon/i,\n  /auto(?:matic)?\\s*reply/i,\n  /out\\s*of\\s*office/i\n];\n\nconst firstDefined = (...values) => values.find((v) => v !== undefined && v !== null && String(v).trim() !== '');\n\nfunction cleanEmail(value) {\n  const text = String(value || '').trim();\n  const match = text.match(/<([^>]+)>/);\n  const email = (match ? match[1] : text).trim();\n  return email.replace(/^mailto:/i, '').toLowerCase();\n}\n\nfunction extractHeader(json, key) {\n  const lowerKey = String(key).toLowerCase();\n\n  if (json.headers && typeof json.headers === 'object') {\n    const found = Object.entries(json.headers).find(([k]) => String(k).toLowerCase() === lowerKey);\n    if (found) return found[1];\n  }\n\n  const payloadHeaders = json.payload?.headers;\n  if (Array.isArray(payloadHeaders)) {\n    const found = payloadHeaders.find((h) => String(h?.name || '').toLowerCase() === lowerKey);\n    if (found?.value) return found.value;\n  }\n\n  return '';\n}\n\nfunction shouldSkipEmail(sender, subject) {\n  const text = `${sender} ${subject}`;\n  return NO_REPLY_PATTERNS.some((p) => p.test(text));\n}\n\nconst output = [];\n\nfor (const item of all) {\n  const json = item.json || {};\n\n  const senderRaw = firstDefined(\n    extractHeader(json, 'from'),\n    json.from,\n    json.sender,\n    json.email,\n    json.senderEmail\n  );\n\n  const subjectRaw = firstDefined(\n    extractHeader(json, 'subject'),\n    json.subject,\n    json.title,\n    ''\n  );\n\n  const bodyPreview = firstDefined(\n    json.snippet,\n    json.textPlain,\n    json.text,\n    json.body,\n    ''\n  );\n\n  const senderEmail = cleanEmail(senderRaw);\n  const subject = String(subjectRaw || '').trim();\n\n  if (!senderEmail || shouldSkipEmail(senderEmail, subject)) {\n    continue;\n  }\n\n  const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject || 'Your Email'}`;\n\n  const replyMessage = [\n    `Hi,`,\n    '',\n    `Thanks for your message regarding \\\"${subject || 'your request'}\\\".`,\n    '',\n    bodyPreview\n      ? `We have received your note: \\\"${String(bodyPreview).slice(0, 220)}\\\"`\n      : 'We have received your message and logged it with our team.',\n    '',\n    'Our team will review this and get back to you shortly.',\n    '',\n    'Best regards,',\n    'Support Team'\n  ].join('\\n');\n\n  output.push({\n    json: {\n      sendTo: senderEmail,\n      subject: replySubject,\n      message: replyMessage,\n      sourceMessageId: json.id || json.messageId || null\n    }\n  });\n}\n\nreturn output;\n"
+      },
+      "id": "2",
+      "name": "Prepare Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{$json.sendTo}}",
+        "subject": "={{$json.subject}}",
+        "emailType": "text",
+        "message": "={{$json.message}}",
+        "options": {}
+      },
+      "id": "3",
+      "name": "Send Gmail Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -120,
+        280
+      ]
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "1"
+}

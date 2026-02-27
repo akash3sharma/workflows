@@ -1,0 +1,112 @@
+{
+  "name": "Customer Support Triage Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "customer-support-ticket",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Ticket Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -820,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const payload = $json.body || $json;\n\nconst ticketId = payload.ticketId || `TKT-${Date.now()}`;\nconst customerName = String(payload.customerName || payload.name || 'Customer').trim();\nconst customerEmail = String(payload.customerEmail || payload.email || '').trim().toLowerCase();\nconst subject = String(payload.subject || 'Support Request').trim();\nconst message = String(payload.message || payload.description || '').trim();\nconst channel = String(payload.channel || 'web').trim().toLowerCase();\n\nconst text = `${subject} ${message}`.toLowerCase();\n\nconst highSignals = ['urgent', 'asap', 'chargeback', 'refund', 'cannot login', 'outage', 'down', 'payment failed', 'security'];\nconst mediumSignals = ['issue', 'bug', 'slow', 'error', 'help'];\n\nlet priority = 'low';\nif (highSignals.some((word) => text.includes(word))) {\n  priority = 'high';\n} else if (mediumSignals.some((word) => text.includes(word))) {\n  priority = 'medium';\n}\n\nconst sentimentScore = (() => {\n  const negative = ['angry', 'frustrated', 'bad', 'worst', 'broken', 'terrible', 'unhappy'];\n  const positive = ['thanks', 'great', 'good', 'love'];\n  const negCount = negative.reduce((sum, w) => sum + (text.includes(w) ? 1 : 0), 0);\n  const posCount = positive.reduce((sum, w) => sum + (text.includes(w) ? 1 : 0), 0);\n  return posCount - negCount;\n})();\n\nconst assignedTeam = priority === 'high' ? 'Priority Escalations' : priority === 'medium' ? 'Customer Support L2' : 'Customer Support L1';\nconst slaHours = priority === 'high' ? 2 : priority === 'medium' ? 8 : 24;\n\nconst responseSummary =\n  priority === 'high'\n    ? 'Ticket escalated to Priority Escalations. Immediate follow-up required.'\n    : priority === 'medium'\n      ? 'Ticket routed to L2 support. Follow-up in business hours.'\n      : 'Ticket routed to L1 support queue.';\n\nconst suggestedReply = [\n  `Hi ${customerName || 'there'},`,\n  '',\n  'Thanks for reaching out. We have received your support request and created a ticket.',\n  `Ticket ID: ${ticketId}`,\n  `Priority: ${priority.toUpperCase()}`,\n  '',\n  'Our team will update you as soon as possible.',\n  '',\n  'Regards,',\n  'Support Team'\n].join('\\n');\n\nreturn [\n  {\n    json: {\n      ticketId,\n      createdAt: new Date().toISOString(),\n      channel,\n      customerName,\n      customerEmail,\n      subject,\n      message,\n      priority,\n      sentimentScore,\n      assignedTeam,\n      slaHours,\n      responseSummary,\n      suggestedReply\n    }\n  }\n];\n"
+      },
+      "id": "2",
+      "name": "Classify & Enrich Ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -520,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "document",
+        "operation": "insert",
+        "collection": "customer_support_tickets",
+        "fields": "ticketId,createdAt,channel,customerName,customerEmail,subject,message,priority,sentimentScore,assignedTeam,slaHours,responseSummary,suggestedReply",
+        "options": {}
+      },
+      "id": "3",
+      "name": "Store Ticket (MongoDB)",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [
+        -220,
+        240
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $item(0).$node[\"Classify & Enrich Ticket\"].json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "4",
+      "name": "Respond with Ticket Summary",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        80,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Ticket Webhook": {
+      "main": [
+        [
+          {
+            "node": "Classify & Enrich Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify & Enrich Ticket": {
+      "main": [
+        [
+          {
+            "node": "Store Ticket (MongoDB)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Ticket (MongoDB)": {
+      "main": [
+        [
+          {
+            "node": "Respond with Ticket Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "1"
+}

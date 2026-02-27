@@ -1,0 +1,14 @@
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# n8n private/raw exports
+exports/raw/*.json
+credentials/
+
+# OS/editor
+.DS_Store
+.vscode/
+node_modules/

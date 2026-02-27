@@ -1,0 +1,8 @@
+{
+  "name": "n8n-workflows-repo",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "sanitize": "node scripts/sanitize-workflow.js"
+  }
+}
